@@ -1,6 +1,6 @@
 # Device Analysis — Xiaomi Redmi Note 13 Pro 5G (`garnet`)
 
-All values below were collected directly from the connected device via ADB (`17d7ae0f`) on `2026-12-18`.
+All values below were collected directly from the connected device via ADB on `2026-12-18`.
 
 ## Hardware & OS Profile
 
@@ -39,7 +39,7 @@ All values below were collected directly from the connected device via ADB (`17d
 
 ## Verified Game & BIOS Files (Host, Read-Only Source)
 
-- Source directory: `/mnt/f6eb6e27-b381-459c-9cd6-48ddf76651d3/Jogos de Emulador/ps2/PS2/Resident Evil 4 (Europe) (EnFrDeEsIt)`
+- Source directory: `<user-provided local directory>/Resident Evil 4 (Europe) (EnFrDeEsIt)`
   - `Resident Evil 4 (Europe) (En,Fr,De,Es,It).iso` — `4,564,025,344` bytes (plain 2048-byte ISO 9660 + UDF, **complete dump**, 2,228,528 blocks), `BOOT2=cdrom0:\SLES_537.02;1`, Serial **`SLES-53702`**, Region **Europe (PAL)**, Version `1.01`, Boot ELF `/SLES_537.02` (`3,097,532` bytes), root entries: `SYSTEM.CNF`, `SLES_537.02`, `IOPRP.IMG`, `MODULES.DAT`, `/DATA/`.
   - `ps2-0200e-20040614-100914.zip` — `2,639,117` bytes, contains `ps2-0200e-20040614-100914.bin` (`4,194,304` bytes, Europe PAL v2.00 PS2 BIOS).
 - Source files are **never modified, overwritten, committed, or bundled into the APK**.

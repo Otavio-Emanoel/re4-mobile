@@ -53,6 +53,7 @@ emulator/src/main/assets/resources/
 *.zip
 
 # Local workspace scratch & logs
+.agents/
 console/
 logs/
 *.log

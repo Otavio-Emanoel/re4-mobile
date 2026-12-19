@@ -6,7 +6,12 @@ APP_ID="com.re4mobile.app"
 APK_PATH="${1:-$ROOT_DIR/app/build/outputs/apk/debug/app-debug.apk}"
 APP_FILES="/sdcard/Android/data/$APP_ID/files"
 
-RE4_SOURCE_DIR="/mnt/f6eb6e27-b381-459c-9cd6-48ddf76651d3/Jogos de Emulador/ps2/PS2/Resident Evil 4 (Europe) (EnFrDeEsIt)"
+RE4_SOURCE_DIR="${RE4_SOURCE_DIR:-}"
+if [ -z "$RE4_SOURCE_DIR" ]; then
+  echo "ERROR: Set RE4_SOURCE_DIR to the folder containing your legally dumped RE4 ISO and PS2 BIOS zip." >&2
+  echo "Example: RE4_SOURCE_DIR='/path/to/Resident Evil 4' ./scripts/deploy_device.sh" >&2
+  exit 1
+fi
 ISO_SRC="$RE4_SOURCE_DIR/Resident Evil 4 (Europe) (En,Fr,De,Es,It).iso"
 BIOS_ZIP="$RE4_SOURCE_DIR/ps2-0200e-20040614-100914.zip"
 BIOS_NAME="ps2-0200e-20040614-100914.bin"
