@@ -41,6 +41,7 @@ import com.re4mobile.emulator.EmulatorSettings
 import com.re4mobile.emulator.GameFileValidator
 import com.re4mobile.emulator.GraphicsBackend
 import com.re4mobile.input.CameraMode
+import com.re4mobile.input.CameraSensitivityPreset
 import com.re4mobile.input.ControlLayoutConfig
 import com.re4mobile.input.Re4ControlType
 import java.io.File
@@ -300,37 +301,78 @@ fun SettingsScreen(
                     controls.dragOnAimEnabled,
                     { onControlsChanged(controls.copy(dragOnAimEnabled = it)) },
                 )
+                Text("Camera Sensitivity Preset", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CameraSensitivityPreset.entries.forEach { preset ->
+                        ChipButton(
+                            label = preset.displayName,
+                            selected = controls.cameraConfig.sensitivityPreset == preset,
+                            onClick = {
+                                val nextSens = if (preset == CameraSensitivityPreset.CUSTOM) {
+                                    controls.cameraConfig.sensitivity
+                                } else {
+                                    preset.multiplier
+                                }
+                                onControlsChanged(
+                                    controls.copy(
+                                        cameraConfig = controls.cameraConfig.copy(
+                                            sensitivityPreset = preset,
+                                            sensitivity = nextSens,
+                                        ),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
                 SliderRow(
-                    label = "Camera Sensitivity (${String.format("%.2f", controls.cameraConfig.sensitivity)}x)",
+                    label = "Camera Sensitivity (${String.format("%.2f", controls.cameraConfig.sensitivity)}x · ${controls.cameraConfig.sensitivityPreset.displayName})",
                     value = controls.cameraConfig.sensitivity,
-                    range = 0.3f..2.8f,
+                    range = 0.30f..3.00f,
                     onChange = {
-                        onControlsChanged(controls.copy(cameraConfig = controls.cameraConfig.copy(sensitivity = it)))
+                        onControlsChanged(
+                            controls.copy(
+                                cameraConfig = controls.cameraConfig.copy(
+                                    sensitivityPreset = CameraSensitivityPreset.CUSTOM,
+                                    sensitivity = it,
+                                ),
+                            ),
+                        )
                     },
                 )
                 SliderRow(
                     label = "Camera Smoothing (${(controls.cameraConfig.smoothing * 100).toInt()}%)",
                     value = controls.cameraConfig.smoothing,
-                    range = 0f..0.8f,
+                    range = 0f..0.70f,
                     onChange = {
                         onControlsChanged(controls.copy(cameraConfig = controls.cameraConfig.copy(smoothing = it)))
                     },
                 )
                 ToggleRow(
-                    "Camera Acceleration",
+                    "Camera Acceleration (Fast Flicks Only)",
                     controls.cameraConfig.accelerationEnabled,
                     {
                         onControlsChanged(controls.copy(cameraConfig = controls.cameraConfig.copy(accelerationEnabled = it)))
                     },
                 )
                 ToggleRow(
-                    "Invert Camera X / Y",
+                    "Invert Camera X",
+                    controls.cameraConfig.invertX,
+                    {
+                        onControlsChanged(controls.copy(cameraConfig = controls.cameraConfig.copy(invertX = it)))
+                    },
+                )
+                ToggleRow(
+                    "Invert Camera Y",
                     controls.cameraConfig.invertY,
                     {
-                        onControlsChanged(
-                            controls.copy(cameraConfig = controls.cameraConfig.copy(invertY = it)),
-                        )
+                        onControlsChanged(controls.copy(cameraConfig = controls.cameraConfig.copy(invertY = it)))
                     },
+                )
+                ToggleRow(
+                    "Show Camera Debug Overlay",
+                    settings.showCameraDebugHud,
+                    { onSettingsChanged(settings.copy(showCameraDebugHud = it)) },
                 )
                 SliderRow(
                     label = "Left Joystick Deadzone (${(controls.joystickDeadzone * 100).toInt()}%)",

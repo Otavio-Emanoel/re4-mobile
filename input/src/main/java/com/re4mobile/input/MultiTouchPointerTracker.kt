@@ -15,13 +15,20 @@ data class ActivePointer(
     val downY: Float,
     var lastX: Float,
     var lastY: Float,
+    var lastTimeMs: Long = 0L,
     var dragCameraActive: Boolean = false,
+)
+
+data class PointerMoveResult(
+    val dx: Float,
+    val dy: Float,
+    val dtMs: Float,
 )
 
 /**
  * Pure Kotlin multitouch pointer state machine.
- * Guarantees each pointer ID keeps its own independent role and that releasing or
- * canceling one pointer never drops other simultaneous inputs.
+ * Guarantees each pointer ID keeps its own independent role and timestamp, and that
+ * releasing or canceling one pointer never drops other simultaneous inputs.
  */
 class MultiTouchPointerTracker(
     private val dragOnAimSlopPx: Float = 16f,
@@ -35,10 +42,17 @@ class MultiTouchPointerTracker(
 
     fun hasRole(role: PointerRole): Boolean = pointers.values.any { it.role == role }
 
+    fun activeCameraPointerId(): Int =
+        pointers.values.firstOrNull {
+            it.role == PointerRole.CameraGesture || (it.role is PointerRole.Button && it.dragCameraActive)
+        }?.pointerId ?: -1
+
+    fun hasActiveCameraPointer(): Boolean = activeCameraPointerId() >= 0
+
     fun isActionHeld(action: Re4ControlAction): Boolean =
         pointers.values.any { it.role == PointerRole.Button(action) }
 
-    fun assign(pointerId: Int, role: PointerRole, x: Float, y: Float): ActivePointer {
+    fun assign(pointerId: Int, role: PointerRole, x: Float, y: Float, timeMs: Long = 0L): ActivePointer {
         val ptr = ActivePointer(
             pointerId = pointerId,
             role = role,
@@ -46,21 +60,23 @@ class MultiTouchPointerTracker(
             downY = y,
             lastX = x,
             lastY = y,
+            lastTimeMs = timeMs,
         )
         pointers[pointerId] = ptr
         return ptr
     }
 
     /**
-     * Updates a pointer's position and returns (dx, dy) since last sample.
-     * For AIM button pointers, enables simultaneous drag-camera once moved past slop.
+     * Updates a pointer's position and returns per-pointer (dx, dy, dtMs).
+     * For AIM/KNIFE button pointers, enables simultaneous drag-camera once moved past slop.
      */
-    fun move(pointerId: Int, x: Float, y: Float): Pair<Float, Float>? {
+    fun move(pointerId: Int, x: Float, y: Float, timeMs: Long = 0L): Pair<Float, Float>? {
         val ptr = pointers[pointerId] ?: return null
         val dx = x - ptr.lastX
         val dy = y - ptr.lastY
         ptr.lastX = x
         ptr.lastY = y
+        if (timeMs > 0L) ptr.lastTimeMs = timeMs
         if (
             dragOnAimEnabled &&
             !ptr.dragCameraActive &&
@@ -72,6 +88,13 @@ class MultiTouchPointerTracker(
             }
         }
         return dx to dy
+    }
+
+    fun moveWithTiming(pointerId: Int, x: Float, y: Float, timeMs: Long): PointerMoveResult? {
+        val ptr = pointers[pointerId] ?: return null
+        val dt = if (ptr.lastTimeMs in 1..timeMs) (timeMs - ptr.lastTimeMs).toFloat() else 16.6667f
+        val delta = move(pointerId, x, y, timeMs) ?: return null
+        return PointerMoveResult(delta.first, delta.second, dt)
     }
 
     fun release(pointerId: Int): ActivePointer? = pointers.remove(pointerId)

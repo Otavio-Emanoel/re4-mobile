@@ -33,6 +33,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     companion object {
         const val EXTRA_ISO_PATH = "iso_path"
         const val EXTRA_AUTO_LOAD = "auto_load"
+        const val EXTRA_CAMERA_DEBUG = "camera_debug"
     }
 
     private lateinit var engine: EmulatorEngine
@@ -40,6 +41,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var touchOverlay: TouchOverlayView
     private lateinit var hudView: TextView
+    private lateinit var cameraDebugView: TextView
     private lateinit var pauseButton: TextView
 
     private val isPausedOverlay = mutableStateOf(false)
@@ -137,6 +139,48 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 setMargins((18 * density).toInt(), (10 * density).toInt(), 0, 0)
             },
         )
+
+        // 3b. Optional Camera Gesture Debug Overlay (off by default; toggle in Settings)
+        val camDebugOn = settings.showCameraDebugHud || intent.getBooleanExtra(EXTRA_CAMERA_DEBUG, false)
+        cameraDebugView = TextView(this).apply {
+            setTextColor(Color.parseColor("#FF9BE7A8"))
+            setBackgroundColor(Color.argb(170, 8, 12, 10))
+            textSize = 9.5f
+            setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+            visibility = if (camDebugOn) View.VISIBLE else View.GONE
+            text = "CAM IDLE | L=(127,127) R=(127,127)"
+        }
+        root.addView(
+            cameraDebugView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END,
+            ).apply {
+                setMargins(0, (10 * density).toInt(), (18 * density).toInt(), 0)
+            },
+        )
+        touchOverlay.cameraDebugEnabled = camDebugOn
+        touchOverlay.onCameraDebugUpdate = { snap ->
+            if (camDebugOn) {
+                cameraDebugView.text = String.format(
+                    "CAM %s pid=%d | d=(%.0f,%.0f) | %.2fx %s\n%s | cam=(%.2f,%.2f) | L=%d,%d R=%d,%d",
+                    if (snap.active) "ACT" else "IDLE",
+                    snap.pointerId,
+                    snap.rawDxPx,
+                    snap.rawDyPx,
+                    snap.sensitivity,
+                    snap.presetName,
+                    snap.routingLabel,
+                    snap.camX,
+                    snap.camY,
+                    snap.ds2LeftX,
+                    snap.ds2LeftY,
+                    snap.ds2RightX,
+                    snap.ds2RightY,
+                )
+            }
+        }
 
         // 4. Compact Pause / Done Edit Trigger (Top-center/right)
         pauseButton = TextView(this).apply {

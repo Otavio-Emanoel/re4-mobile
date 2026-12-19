@@ -32,6 +32,7 @@ data class EmulatorSettings(
     val lastGamePath: String = "",
     val lastBiosPath: String = "",
     val gameRumbleEnabled: Boolean = true,
+    val showCameraDebugHud: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("backend", backend.name)
@@ -49,6 +50,7 @@ data class EmulatorSettings(
         put("lastGamePath", lastGamePath)
         put("lastBiosPath", lastBiosPath)
         put("gameRumbleEnabled", gameRumbleEnabled)
+        put("showCameraDebugHud", showCameraDebugHud)
     }
 
     companion object {
@@ -74,6 +76,7 @@ data class EmulatorSettings(
             lastGamePath = obj.optString("lastGamePath", ""),
             lastBiosPath = obj.optString("lastBiosPath", ""),
             gameRumbleEnabled = obj.optBoolean("gameRumbleEnabled", true),
+            showCameraDebugHud = obj.optBoolean("showCameraDebugHud", false),
         )
     }
 }

@@ -76,12 +76,14 @@ data class ControlLayoutConfig(
         put("cameraConfig", JSONObject().apply {
             put("mode", cameraConfig.mode.name)
             put("swipeTurnWhileWalking", cameraConfig.swipeTurnWhileWalking)
+            put("sensitivityPreset", cameraConfig.sensitivityPreset.name)
             put("sensitivity", cameraConfig.sensitivity.toDouble())
             put("smoothing", cameraConfig.smoothing.toDouble())
             put("accelerationEnabled", cameraConfig.accelerationEnabled)
+            put("antiDeadzone", cameraConfig.antiDeadzone.toDouble())
+            put("minHoldMs", cameraConfig.minHoldMs.toDouble())
             put("invertX", cameraConfig.invertX)
             put("invertY", cameraConfig.invertY)
-            put("pixelsPerFullDeflection", cameraConfig.pixelsPerFullDeflection.toDouble())
             put("releaseDecayFactor", cameraConfig.releaseDecayFactor.toDouble())
         })
         put("aimToggleMode", aimToggleMode)
@@ -126,14 +128,20 @@ data class ControlLayoutConfig(
                     mode = runCatching {
                         CameraMode.valueOf(camObj.optString("mode", CameraMode.RE4_SMART.name))
                     }.getOrDefault(CameraMode.RE4_SMART),
-                    swipeTurnWhileWalking = camObj.optBoolean("swipeTurnWhileWalking", false),
-                    sensitivity = camObj.optDouble("sensitivity", 1.25).toFloat(),
-                    smoothing = camObj.optDouble("smoothing", 0.35).toFloat(),
+                    swipeTurnWhileWalking = camObj.optBoolean("swipeTurnWhileWalking", true),
+                    sensitivityPreset = runCatching {
+                        CameraSensitivityPreset.valueOf(
+                            camObj.optString("sensitivityPreset", CameraSensitivityPreset.NORMAL.name)
+                        )
+                    }.getOrDefault(CameraSensitivityPreset.NORMAL),
+                    sensitivity = camObj.optDouble("sensitivity", 1.00).toFloat().coerceIn(0.30f, 3.00f),
+                    smoothing = camObj.optDouble("smoothing", 0.18).toFloat().coerceIn(0f, 0.70f),
                     accelerationEnabled = camObj.optBoolean("accelerationEnabled", true),
+                    antiDeadzone = camObj.optDouble("antiDeadzone", 0.26).toFloat().coerceIn(0f, 0.45f),
+                    minHoldMs = camObj.optDouble("minHoldMs", 42.0).toFloat().coerceIn(16f, 120f),
                     invertX = camObj.optBoolean("invertX", false),
                     invertY = camObj.optBoolean("invertY", false),
-                    pixelsPerFullDeflection = camObj.optDouble("pixelsPerFullDeflection", 26.0).toFloat(),
-                    releaseDecayFactor = camObj.optDouble("releaseDecayFactor", 0.0).toFloat(),
+                    releaseDecayFactor = camObj.optDouble("releaseDecayFactor", 0.0).toFloat().coerceIn(0f, 0.85f),
                 )
             } else CameraGestureConfig()
 

@@ -65,6 +65,12 @@ class TouchOverlayView @JvmOverloads constructor(
 
     var onConfigChanged: ((ControlLayoutConfig) -> Unit)? = null
     var onEditSelectionChanged: ((Re4ControlAction?) -> Unit)? = null
+    var cameraDebugEnabled: Boolean = false
+        set(value) {
+            field = value
+            if (value) emitDebugSnapshot(0f, 0f)
+        }
+    var onCameraDebugUpdate: ((CameraDebugSnapshot) -> Unit)? = null
 
     private val density = context.resources.displayMetrics.density
     private val tracker = MultiTouchPointerTracker(dragOnAimSlopPx = 10f * density)
@@ -82,12 +88,15 @@ class TouchOverlayView @JvmOverloads constructor(
     private var stickThumbY = 0f
     private var stickActive = false
     private var currentLeftAxes = AnalogAxes()
-    private var currentCameraTarget = CameraTargetStick.NONE
+    private var currentCameraOutput = CameraAxesOutput()
 
     // Aim toggle state
     private var aimToggledOn = false
     private val heldActions = HashSet<Re4ControlAction>()
-    private var lastEventTimeMs = 0L
+    private var lastFrameTickMs = 0L
+    private var lastDebugLogMs = 0L
+    private var lastRawDxPx = 0f
+    private var lastRawDyPx = 0f
 
     // Edit mode drag state
     private var editingAction: Re4ControlAction? = null
@@ -141,13 +150,21 @@ class TouchOverlayView @JvmOverloads constructor(
         }
     }
 
-    // Periodic decay tick so camera analog stick returns smoothly to neutral when finger stops moving
+    // Real-time frame tick loop so swipe impulses survive >= 1 full 30 FPS RE4 poll
+    // on 120 Hz screens, then return cleanly to neutral (DS2 127).
     private val idleDecayRunnable = object : Runnable {
         override fun run() {
-            if (currentCameraTarget != CameraTargetStick.NONE) {
-                val out = cameraEngine.onTickIdle(16f)
+            val nowMs = SystemClock.uptimeMillis()
+            val dtMs = if (lastFrameTickMs in 1..nowMs) (nowMs - lastFrameTickMs).toFloat() else 16.6667f
+            lastFrameTickMs = nowMs
+
+            if (cameraEngine.isHoldingImpulse || tracker.hasActiveCameraPointer()) {
+                val out = cameraEngine.onFrameTick(dtMs, fingerDown = tracker.hasActiveCameraPointer())
                 applyCameraOutput(out)
-                if (out.target != CameraTargetStick.NONE && !out.axes.isNeutral) {
+                emitDebugSnapshot(lastRawDxPx, lastRawDyPx)
+                lastRawDxPx = 0f
+                lastRawDyPx = 0f
+                if (cameraEngine.isHoldingImpulse || tracker.hasActiveCameraPointer()) {
                     postOnAnimation(this)
                 } else {
                     cameraDecayScheduled = false
@@ -197,6 +214,7 @@ class TouchOverlayView @JvmOverloads constructor(
     private fun scheduleCameraDecay() {
         if (!cameraDecayScheduled) {
             cameraDecayScheduled = true
+            lastFrameTickMs = SystemClock.uptimeMillis()
             postOnAnimation(idleDecayRunnable)
         }
     }
@@ -253,8 +271,6 @@ class TouchOverlayView @JvmOverloads constructor(
         if (editMode) return handleEditTouch(event)
 
         val nowMs = event.eventTime.takeIf { it > 0 } ?: SystemClock.uptimeMillis()
-        val dtMs = if (lastEventTimeMs in 1..nowMs) (nowMs - lastEventTimeMs).toFloat() else 16f
-        lastEventTimeMs = nowMs
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -262,7 +278,7 @@ class TouchOverlayView @JvmOverloads constructor(
                 val pid = event.getPointerId(idx)
                 val x = event.getX(idx)
                 val y = event.getY(idx)
-                handlePointerDown(pid, x, y)
+                handlePointerDown(pid, x, y, nowMs)
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -270,7 +286,7 @@ class TouchOverlayView @JvmOverloads constructor(
                     val pid = event.getPointerId(i)
                     val x = event.getX(i)
                     val y = event.getY(i)
-                    handlePointerMove(pid, x, y, dtMs)
+                    handlePointerMove(pid, x, y, nowMs)
                 }
             }
 
@@ -288,10 +304,10 @@ class TouchOverlayView @JvmOverloads constructor(
         return true
     }
 
-    private fun handlePointerDown(pointerId: Int, x: Float, y: Float) {
+    private fun handlePointerDown(pointerId: Int, x: Float, y: Float, timeMs: Long) {
         // 1. Buttons have highest hit priority so tapping Fire/Aim inside right region works crisply
         hitTestButton(x, y)?.let { btn ->
-            tracker.assign(pointerId, PointerRole.Button(btn.action), x, y)
+            tracker.assign(pointerId, PointerRole.Button(btn.action), x, y, timeMs)
             triggerHaptic(btn.action == Re4ControlAction.FIRE || btn.action == Re4ControlAction.AIM)
             if (btn.action == Re4ControlAction.AIM && config.aimToggleMode) {
                 aimToggledOn = !aimToggledOn
@@ -305,18 +321,20 @@ class TouchOverlayView @JvmOverloads constructor(
 
         // 2. Camera gesture region (right half)
         if (isInCameraRegion(x, y) && !tracker.hasRole(PointerRole.CameraGesture)) {
-            tracker.assign(pointerId, PointerRole.CameraGesture, x, y)
+            tracker.assign(pointerId, PointerRole.CameraGesture, x, y, timeMs)
             cameraTouchActive = true
             cameraTrailX = x
             cameraTrailY = y
             cameraEngine.onGestureStart()
+            scheduleCameraDecay()
+            emitDebugSnapshot(0f, 0f)
             return
         }
 
         // 3. Left movement joystick (fixed or floating within left zone)
         val normX = (x - safeLeft) / safeWidth()
         if (normX < 0.48f && !tracker.hasRole(PointerRole.LeftStick)) {
-            tracker.assign(pointerId, PointerRole.LeftStick, x, y)
+            tracker.assign(pointerId, PointerRole.LeftStick, x, y, timeMs)
             val defaultX = toScreenX(config.joystickCenterX)
             val defaultY = toScreenY(config.joystickCenterY)
             if (config.joystickDynamic) {
@@ -333,8 +351,8 @@ class TouchOverlayView @JvmOverloads constructor(
         }
     }
 
-    private fun handlePointerMove(pointerId: Int, x: Float, y: Float, dtMs: Float) {
-        val delta = tracker.move(pointerId, x, y) ?: return
+    private fun handlePointerMove(pointerId: Int, x: Float, y: Float, timeMs: Long) {
+        val move = tracker.moveWithTiming(pointerId, x, y, timeMs) ?: return
         val ptr = tracker.get(pointerId) ?: return
         when (val role = ptr.role) {
             PointerRole.LeftStick -> {
@@ -343,7 +361,7 @@ class TouchOverlayView @JvmOverloads constructor(
             PointerRole.CameraGesture -> {
                 cameraTrailX = x
                 cameraTrailY = y
-                feedCameraDelta(delta.first, delta.second, dtMs)
+                feedCameraDelta(move.dx, move.dy, move.dtMs)
             }
             is PointerRole.Button -> {
                 // Drag-on-Aim: slide while holding Aim/Knife button to track targets
@@ -351,7 +369,7 @@ class TouchOverlayView @JvmOverloads constructor(
                     cameraTouchActive = true
                     cameraTrailX = x
                     cameraTrailY = y
-                    feedCameraDelta(delta.first, delta.second, dtMs)
+                    feedCameraDelta(move.dx, move.dy, move.dtMs)
                 }
             }
         }
@@ -363,16 +381,22 @@ class TouchOverlayView @JvmOverloads constructor(
             PointerRole.LeftStick -> {
                 stickActive = false
                 currentLeftAxes = AnalogAxes()
-                padSink?.let { VirtualJoystickMath.emitLeftStick(it, currentLeftAxes) }
+                emitCombinedSticks()
             }
             PointerRole.CameraGesture -> {
                 cameraTouchActive = false
-                applyCameraOutput(cameraEngine.onGestureEnd())
+                val out = cameraEngine.onGestureEnd()
+                applyCameraOutput(out)
+                if (cameraEngine.isHoldingImpulse) scheduleCameraDecay()
+                emitDebugSnapshot(0f, 0f)
             }
             is PointerRole.Button -> {
                 if (ptr.dragCameraActive) {
                     cameraTouchActive = false
-                    applyCameraOutput(cameraEngine.onGestureEnd())
+                    val out = cameraEngine.onGestureEnd()
+                    applyCameraOutput(out)
+                    if (cameraEngine.isHoldingImpulse) scheduleCameraDecay()
+                    emitDebugSnapshot(0f, 0f)
                 }
                 if (!(role.action == Re4ControlAction.AIM && config.aimToggleMode)) {
                     heldActions.remove(role.action)
@@ -405,51 +429,81 @@ class TouchOverlayView @JvmOverloads constructor(
             sensitivity = config.joystickSensitivity,
             snapEightWay = config.joystickEightWay,
         )
-        padSink?.let { VirtualJoystickMath.emitLeftStick(it, currentLeftAxes) }
+        emitCombinedSticks()
     }
 
     private fun feedCameraDelta(dxPx: Float, dyPx: Float, dtMs: Float) {
-        val dxDp = dxPx / density
-        val dyDp = dyPx / density
+        val shortSide = min(safeWidth(), safeHeight()).coerceAtLeast(1f)
+        val dxNorm = dxPx / shortSide
+        val dyNorm = dyPx / shortSide
+        lastRawDxPx = dxPx
+        lastRawDyPx = dyPx
         val aiming = aimToggledOn ||
             tracker.isActionHeld(Re4ControlAction.AIM) ||
             tracker.isActionHeld(Re4ControlAction.KNIFE)
         val out = cameraEngine.onDragDelta(
-            dxDp = dxDp,
-            dyDp = dyDp,
+            dxNorm = dxNorm,
+            dyNorm = dyNorm,
             dtMs = dtMs,
             isAimingOrKnife = aiming,
             isLeftStickHeld = stickActive && !currentLeftAxes.isNeutral,
         )
         applyCameraOutput(out)
         scheduleCameraDecay()
+        emitDebugSnapshot(dxPx, dyPx)
     }
 
-    private fun applyCameraOutput(out: CameraOutput) {
+    private fun applyCameraOutput(out: CameraAxesOutput) {
+        currentCameraOutput = out
+        emitCombinedSticks()
+    }
+
+    private fun emitCombinedSticks() {
         val sink = padSink ?: return
-        val prev = currentCameraTarget
-        currentCameraTarget = out.target
+        val finalLX = (currentLeftAxes.x + currentCameraOutput.leftDeltaX).coerceIn(-1f, 1f)
+        val finalLY = (currentLeftAxes.y + currentCameraOutput.leftDeltaY).coerceIn(-1f, 1f)
+        val finalRX = currentCameraOutput.rightX.coerceIn(-1f, 1f)
+        val finalRY = currentCameraOutput.rightY.coerceIn(-1f, 1f)
+        VirtualJoystickMath.emitLeftStick(sink, AnalogAxes(finalLX, finalLY))
+        VirtualJoystickMath.emitRightStick(sink, AnalogAxes(finalRX, finalRY))
+    }
 
-        // Clean up previous stick target if routing switched (e.g. releasing Aim)
-        if (prev != out.target) {
-            if (prev == CameraTargetStick.RIGHT_LOOK) {
-                VirtualJoystickMath.emitRightStick(sink, AnalogAxes())
-            } else if (prev == CameraTargetStick.LEFT_AIM && !stickActive) {
-                VirtualJoystickMath.emitLeftStick(sink, AnalogAxes())
-            }
-        }
-
-        when (out.target) {
-            CameraTargetStick.LEFT_AIM -> {
-                if (!stickActive) VirtualJoystickMath.emitLeftStick(sink, out.axes)
-            }
-            CameraTargetStick.RIGHT_LOOK -> {
-                VirtualJoystickMath.emitRightStick(sink, out.axes)
-            }
-            CameraTargetStick.NONE -> {
-                VirtualJoystickMath.emitRightStick(sink, AnalogAxes())
-                if (!stickActive) VirtualJoystickMath.emitLeftStick(sink, AnalogAxes())
-            }
+    private fun emitDebugSnapshot(dxPx: Float, dyPx: Float) {
+        if (!cameraDebugEnabled && onCameraDebugUpdate == null) return
+        val finalLX = (currentLeftAxes.x + currentCameraOutput.leftDeltaX).coerceIn(-1f, 1f)
+        val finalLY = (currentLeftAxes.y + currentCameraOutput.leftDeltaY).coerceIn(-1f, 1f)
+        val finalRX = currentCameraOutput.rightX.coerceIn(-1f, 1f)
+        val finalRY = currentCameraOutput.rightY.coerceIn(-1f, 1f)
+        val snap = CameraDebugSnapshot(
+            active = cameraTouchActive || !currentCameraOutput.isNeutral,
+            pointerId = tracker.activeCameraPointerId(),
+            rawDxPx = dxPx,
+            rawDyPx = dyPx,
+            camX = currentCameraOutput.leftDeltaX.takeIf { it != 0f } ?: currentCameraOutput.rightX,
+            camY = currentCameraOutput.leftDeltaY.takeIf { it != 0f } ?: currentCameraOutput.rightY,
+            finalLeftX = finalLX,
+            finalLeftY = finalLY,
+            finalRightX = finalRX,
+            finalRightY = finalRY,
+            sensitivity = config.cameraConfig.sensitivity,
+            presetName = config.cameraConfig.sensitivityPreset.displayName,
+            routingLabel = currentCameraOutput.routingLabel,
+        )
+        onCameraDebugUpdate?.invoke(snap)
+        val now = SystemClock.uptimeMillis()
+        if (cameraDebugEnabled && (now - lastDebugLogMs >= 32L || !snap.active)) {
+            lastDebugLogMs = now
+            android.util.Log.d(
+                "RE4CamDebug",
+                String.format(
+                    "active=%s pid=%d d=(%.1f,%.1f) sens=%.2f(%s) route=%s cam=(%.2f,%.2f) L=(%.2f,%.2f->%d,%d) R=(%.2f,%.2f->%d,%d)",
+                    snap.active, snap.pointerId, snap.rawDxPx, snap.rawDyPx,
+                    snap.sensitivity, snap.presetName, snap.routingLabel,
+                    snap.camX, snap.camY,
+                    snap.finalLeftX, snap.finalLeftY, snap.ds2LeftX, snap.ds2LeftY,
+                    snap.finalRightX, snap.finalRightY, snap.ds2RightX, snap.ds2RightY,
+                ),
+            )
         }
     }
 
