@@ -1,0 +1,5 @@
+-keep class kr.co.iefriends.pcsx2.NativeApp { *; }
+-keep class kr.co.iefriends.pcsx2.HttpClient { *; }
+-keep class kr.co.iefriends.pcsx2.HttpClient$Response { *; }
+-keep class com.armsx2.BiosInfo { *; }
+-keep class org.libsdl.app.** { *; }
